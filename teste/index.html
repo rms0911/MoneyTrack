@@ -359,7 +359,7 @@ tr:hover>.mt-dt{background:#fafcff}
 const {useState,useEffect,useMemo,useReducer,useRef,Fragment}=React;
 const html=htm.bind(React.createElement);
 
-const APP_VER="v2.22";
+const APP_VER="v2.22.1";
 const APP_BUILD=()=>"2026-12-13";
 function gavetaSufDe(p){return String(p||"").indexOf("/teste/")>=0?"_teste":"";}
 const GAVETA_SUF=(()=>{try{return gavetaSufDe(location.pathname);}catch(e){return "";}})();
@@ -1304,7 +1304,7 @@ function Sidebar({page,setPage,ano,nLanc}){
     <div style=${{padding:recolhido?"0 8px":"0 16px",marginBottom:"18px"}}>
       <div style=${{display:"flex",alignItems:"center",justifyContent:recolhido?"center":"space-between",gap:10}}>
         ${!recolhido&&html`<div style=${{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
-          <div style=${{width:32,height:32,background:"#2563eb",borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",color:"white",fontWeight:900,fontSize:13,flexShrink:0}}>MT</div>
+          <div style=${{width:32,height:32,background:"#2563eb",borderRadius:10,display:"flex",flexShrink:0,overflow:"hidden"}} data-marca="MT" title="MoneyTrack"><svg viewBox="0 0 120 120" width="32" height="32" aria-hidden="true"><path d="M56.15 46V26.82Q56.15 26.17 56.16 25.52Q56.17 24.86 56.37 19.92Q54.78 25.96 54.01 28.35L48.31 46H43.59L37.89 28.35L35.48 19.92Q35.75 25.13 35.75 26.82V46H29.87V14.35H38.74L44.4 32.05L44.9 33.76L45.97 38L47.39 32.93L53.21 14.35H62.03V46Z M82.47 19.47V46H75.85V19.47H65.63V14.35H92.71V19.47Z" fill="#fff"/><g transform="rotate(-10 60 66)"><rect x="34" y="52" width="52" height="22" rx="3" fill="#22c55e"/></g><rect x="20" y="66" width="80" height="38" rx="10" fill="#fff"/><rect x="74" y="76" width="30" height="20" rx="6" fill="#bfdbfe"/></svg></div>
           <div style=${{minWidth:0}}>
             <div style=${{color:"white",fontWeight:900,fontSize:14,whiteSpace:"nowrap"}}>MoneyTrack</div>
             <div style=${{color:"#475569",fontSize:11,whiteSpace:"nowrap"}}>Gestão Financeira</div>
