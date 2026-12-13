@@ -3,7 +3,7 @@
 // Rodrigo toca em "Atualizar" (a página manda a mensagem "pular"). Cada pasta publicada —
 // principal e teste/ — tem o seu, e os caches de uma não encostam nos da outra.
 // 🔴 VER = APP_VER do MoneyTrack.html, sem "STABLE" — a suíte confere (§26).
-const VER="v2.19";
+const VER="v2.20";
 const BASE="moneytrack|"+self.registration.scope+"|";
 const CACHE=BASE+VER;
 const ARQS=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];

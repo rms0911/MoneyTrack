@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone pequeno das notificações do MoneyTrack (RECEITA §2.6). O Android pinta só a silhueta,
+     em uma cor: uma carteira, branco sobre transparente. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3,6h15v2h-15z"/>
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M3,9h18v11h-18z M15,13v3h4v-3z"/>
+</vector>

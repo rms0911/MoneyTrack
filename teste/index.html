@@ -359,8 +359,8 @@ tr:hover>.mt-dt{background:#fafcff}
 const {useState,useEffect,useMemo,useReducer,useRef,Fragment}=React;
 const html=htm.bind(React.createElement);
 
-const APP_VER="v2.19";
-const APP_BUILD=()=>"2026-12-12";
+const APP_VER="v2.20";
+const APP_BUILD=()=>"2026-12-13";
 function gavetaSufDe(p){return String(p||"").indexOf("/teste/")>=0?"_teste":"";}
 const GAVETA_SUF=(()=>{try{return gavetaSufDe(location.pathname);}catch(e){return "";}})();
 const LS_KEY="casa_v2_vazio"+GAVETA_SUF;
@@ -688,6 +688,7 @@ function reducer(state,a){
       return {...state,cfg:cfg,lanc:reajustaCartoes(state.lanc,CARTOES(state.cfg),a.p.cartoes)};
     }
     case "SET_BKPCFG":return {...state,bkpCfg:{...BKP_CFG_PADRAO,...(state.bkpCfg||{}),...(a.p||{})}};
+    case "SET_NOTIFCFG":return {...state,notifCfg:{...(state.notifCfg||{}),...(a.p||{})}};
     case "LIMPA":     return {...INIT};
     default:          return state;
   }
@@ -2731,7 +2732,7 @@ function useAutoBackupNativo(state,ready){
     if(!P||typeof document==="undefined")return;
     const dispara=()=>{
       const st=ref.current;
-      const pr=st?autoBackupNativo(st).catch(()=>null):Promise.resolve(null);
+      const pr=st?autoBackupNativo(st).then(o=>{notifBkpFalha(st,o);return o;}).catch(()=>null):Promise.resolve(null);
       try{window.__mtAutoPromessa=pr;}catch(e){}
     };
     const vis=()=>{if(document.visibilityState==="hidden")dispara();};
@@ -2743,6 +2744,247 @@ function useAutoBackupNativo(state,ready){
       try{Promise.resolve(hl).then(x=>x&&x.remove&&x.remove());}catch(e){}
     };
   },[]);
+}
+
+// ── Bloqueio por digital e avisos (v2.20, RECEITA_APPS §2.5–§2.6) ─────────────────────────
+const TRAVA_MIN=5;
+const TRAVA_SEM_APK="O bloqueio por digital precisa do app novo (versão 1.1 ou mais recente): baixe o APK na página de Releases e instale por cima — os dados ficam.";
+const nativoTrava=()=>{
+  try{const c=typeof window!=="undefined"&&window.Capacitor;
+    return (c&&c.isNativePlatform&&c.isNativePlatform()&&c.Plugins&&c.Plugins.Trava)||null;}
+  catch(e){return null;}
+};
+const travaLe=s=>({disponivel:!!(s&&s.disponivel),ligada:!!(s&&s.ligada),motivo:String((s&&s.motivo)||"")});
+function travaStatus(){
+  const T=nativoTrava();
+  if(!T)return Promise.resolve({semApk:true});
+  return Promise.resolve().then(()=>T.status()).then(travaLe,e=>({erro:String((e&&e.message)||e)}));
+}
+
+const NOTIF_CFG_PADRAO={todos:true,hora:"09:00",fat:true,dia:true,bkp:true,lemb:true,lembHora:"21:00"};
+const notifCfg=st=>({...NOTIF_CFG_PADRAO,...(((st||{}).notifCfg)||{})});
+const NOTIF_TIPOS=[
+  ["fat","💳 Fatura do cartão vencendo","2 dias antes e no dia do vencimento de cada fatura (a soma das compras do cartão que vencem naquele dia)."],
+  ["dia","📅 Lançamentos do dia","No dia de cada lançamento com data futura — contas que se repetem incluídas. Compras no cartão ficam no aviso da fatura."],
+  ["lemb","✍️ Lembrete de lançar os gastos","Todo dia, no horário escolhido abaixo."],
+  ["bkp","💾 Backup automático com falha","Na hora em que a gravação ao sair do app der erro."],
+];
+const NOTIF_MAX=60, NOTIF_DIAS=400, NOTIF_CANAL="avisos", NOTIF_FAT_ANTES=2, NOTIF_ID_LEMB=900;
+const NOTIF_BLOQ="O Android está bloqueando as notificações do app. Libere em Configurações do Android › Apps › MoneyTrack › Notificações.";
+const NOTIF_SEM_APK="Os avisos precisam do app novo (versão 1.1 ou mais recente): baixe o APK na página de Releases e instale por cima — os dados ficam.";
+const nativoNotif=()=>{
+  try{const c=typeof window!=="undefined"&&window.Capacitor;
+    return (c&&c.isNativePlatform&&c.isNativePlatform()&&c.Plugins&&c.Plugins.LocalNotifications)||null;}
+  catch(e){return null;}
+};
+const notifHora=(txt,padrao)=>{
+  const m=/^(\d{2}):(\d{2})$/.exec(String(txt||"")), d=padrao||[9,0];
+  const hh=m?+m[1]:d[0], mi=m?+m[2]:d[1];
+  return hh<24&&mi<60?[hh,mi]:d;
+};
+const notifHoraTxt=hm=>hm.map(n=>String(n).padStart(2,"0")).join(":");
+function notifQuando(dataISO,hm){
+  const p=String(dataISO).split("-").map(Number);
+  return new Date(p[0],p[1]-1,p[2],hm[0],hm[1],0,0);
+}
+function notifSomaDias(iso,n){
+  const p=String(iso).split("-").map(Number), d=new Date(p[0],p[1]-1,p[2]+n,12);
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+const fDiaMes=iso=>iso.slice(8,10)+"/"+iso.slice(5,7);
+function notifAgenda(st,hj,agoraMs){
+  st=st||{};
+  const cfg=notifCfg(st);
+  if(!cfg.todos)return [];
+  const hm=notifHora(cfg.hora,[9,0]), lim=notifSomaDias(hj,NOTIF_DIAS), out=[];
+  const quer=(d)=>d>=hj&&d<=lim;
+  const poe=(tipo,data,titulo,corpo)=>{
+    const at=notifQuando(data,hm).getTime();
+    if(at>agoraMs)out.push({tipo,data,at,titulo,corpo});
+  };
+  if(cfg.fat){
+    CARTOES(st.cfg).forEach(c=>{
+      faturasDe(st.lanc,c.id).forEach(f=>{
+        if(!quer(f.venc)||!(f.total>0))return;
+        const antes=notifSomaDias(f.venc,-NOTIF_FAT_ANTES);
+        const corpo=fBRL(f.total)+" · "+f.itens.length+" compra(s) · vence "+fDiaMes(f.venc);
+        if(antes>=hj)poe("fat",antes,"💳 Fatura "+c.nome+" vence em "+NOTIF_FAT_ANTES+" dias",corpo);
+        poe("fat",f.venc,"💳 Fatura "+c.nome+" vence hoje",corpo);
+      });
+    });
+  }
+  if(cfg.dia){
+    const receitasOn=!!(st.cfg&&st.cfg.receitas), m={};
+    (st.lanc||[]).forEach(l=>{
+      if(!l||l.parc||!quer(l.data))return;
+      if(!receitasOn&&(EH_MEIO_ENTRADA(l.meio)||EH_RECEITA(l.cod)))return;
+      (m[l.data]=m[l.data]||[]).push(l);
+    });
+    Object.keys(m).forEach(d=>{
+      const ls=m[d].slice().sort((a,b)=>String(a.desc).localeCompare(String(b.desc),"pt-BR"));
+      const tot=Math.round(ls.reduce((s,l)=>s+(Number(l.valor)||0),0)*100)/100;
+      const nomes=ls.slice(0,3).map(l=>l.desc).join(", ")+(ls.length>3?" e mais "+(ls.length-3):"");
+      poe("dia",d,"📅 "+(ls.length===1?"1 lançamento":ls.length+" lançamentos")+" hoje · "+fBRL(tot),nomes);
+    });
+  }
+  out.sort((a,b)=>a.at-b.at||(a.tipo<b.tipo?-1:a.tipo>b.tipo?1:0)||(a.titulo<b.titulo?-1:1));
+  const lista=out.slice(0,cfg.lemb?NOTIF_MAX-1:NOTIF_MAX);
+  if(cfg.lemb)lista.unshift({tipo:"lemb",repete:notifHora(cfg.lembHora,[21,0]),
+    titulo:"✍️ Lançou os gastos de hoje?",corpo:"Toque para abrir o app e registrar o dia."});
+  return lista;
+}
+const notifTitulo=t=>(GAVETA_SUF?"TESTE · ":"")+t;
+const notifCor=()=>GAVETA_SUF?"#d97706":"#2563eb";
+function notifPayload(x,id){
+  return {id:id,title:notifTitulo(x.titulo),body:x.corpo,largeBody:x.corpo,channelId:NOTIF_CANAL,
+    iconColor:notifCor(),isExactNotification:false,extra:{tipo:x.tipo},
+    schedule:x.repete?{on:{hour:x.repete[0],minute:x.repete[1]},allowWhileIdle:true}
+                     :{at:new Date(x.at).toISOString(),allowWhileIdle:true}};
+}
+let notifPronto=null, notifPediu=false;
+function notifPrepara(N){
+  if(notifPronto)return notifPronto;
+  notifPronto=Promise.resolve().then(()=>N.createChannel({id:NOTIF_CANAL,name:"Avisos do MoneyTrack",
+    description:"Faturas, lançamentos do dia, lembrete e backup.",importance:3})).catch(()=>{});
+  return notifPronto;
+}
+function notifPermissao(N,pedir){
+  return Promise.resolve().then(()=>N.checkPermissions()).then(r=>{
+    const d=(r&&r.display)||"denied";
+    if(d==="granted")return "granted";
+    if(pedir&&!notifPediu&&d!=="denied"){notifPediu=true;return N.requestPermissions().then(x=>(x&&x.display)||"denied");}
+    return d;
+  }).catch(()=>"denied");
+}
+let notifUlt="", notifEmCurso=null, notifPend=null;
+function notifSincroniza(st,forcar){
+  const N=nativoNotif();
+  if(!N)return Promise.resolve({pulou:"web"});
+  if(notifEmCurso){notifPend=st;return notifEmCurso;}
+  const ag=notifAgenda(st,hoje(),Date.now());
+  const sig=hashTexto(JSON.stringify(ag));
+  if(!forcar&&sig===notifUlt)return Promise.resolve({pulou:"igual",n:ag.length});
+  notifEmCurso=notifPrepara(N)
+    .then(()=>ag.length?notifPermissao(N,true):"granted")
+    .then(perm=>Promise.resolve(N.getPending())
+      .then(r=>{const ids=((r&&r.notifications)||[]).map(n=>({id:n.id}));return ids.length?N.cancel({notifications:ids}):null;})
+      .then(()=>{
+        if(perm!=="granted")return {ok:false,n:0,perm:perm};
+        if(!ag.length)return {ok:true,n:0,perm:perm};
+        return Promise.resolve(N.schedule({notifications:ag.map((x,i)=>notifPayload(x,x.repete?NOTIF_ID_LEMB:1000+i))}))
+          .then(()=>({ok:true,n:ag.length,perm:perm}));
+      }))
+    .then(o=>{notifUlt=o.ok?sig:"";return o;})
+    .catch(e=>{notifUlt="";return {ok:false,erro:String((e&&e.message)||e)};})
+    .then(o=>{notifEmCurso=null;const p=notifPend;notifPend=null;return p?notifSincroniza(p).then(()=>o):o;});
+  return notifEmCurso;
+}
+function notifBkpFalha(st,o){
+  const N=nativoNotif(), cfg=notifCfg(st);
+  if(!N||!cfg.todos||!cfg.bkp||!o||o.ok!==false)return Promise.resolve(false);
+  const motivo=o.erro||(o.res||[]).filter(x=>!x.ok).map(x=>x.pasta+": "+x.erro).join(" · ")||"motivo desconhecido";
+  return notifPrepara(N).then(()=>notifPermissao(N,false)).then(p=>p!=="granted"?false:
+    Promise.resolve(N.schedule({notifications:[{id:1,title:notifTitulo("💾 Backup automático falhou"),body:motivo,
+      largeBody:motivo+" Veja em Configurações › Backup.",channelId:NOTIF_CANAL,iconColor:notifCor(),
+      isExactNotification:false,extra:{tipo:"bkp"}}]})).then(()=>true)).catch(()=>false);
+}
+function notifTesta(st){
+  const N=nativoNotif();
+  if(!N)return Promise.reject(new Error(NOTIF_SEM_APK));
+  return notifPrepara(N).then(()=>notifPermissao(N,true)).then(p=>{
+    if(p!=="granted")throw new Error(NOTIF_BLOQ);
+    const prox=notifAgenda(st,hoje(),Date.now()).filter(x=>!x.repete)[0];
+    const corpo=prox?"Próximo aviso: "+fDiaMes(prox.data)+" às "+notifHoraTxt(notifHora(notifCfg(st).hora,[9,0]))+" — "+prox.titulo
+      :"Nenhum aviso com data agendado no momento.";
+    return N.schedule({notifications:[{id:2,title:notifTitulo("🔔 Teste do MoneyTrack"),body:corpo,largeBody:corpo,
+      channelId:NOTIF_CANAL,iconColor:notifCor(),isExactNotification:false,extra:{tipo:"teste"},
+      schedule:{at:new Date(Date.now()+3000).toISOString(),allowWhileIdle:true}}]});
+  });
+}
+function useNotifNativo(state,ready){
+  const ref=useRef(null);
+  ref.current=ready?state:null;
+  useEffect(()=>{
+    if(!ready||!nativoNotif())return;
+    const t=setTimeout(()=>{notifSincroniza(state).catch(()=>{});},2000);
+    return()=>clearTimeout(t);
+  },[ready,state]);
+  useEffect(()=>{
+    const N=nativoNotif();
+    if(!N||typeof document==="undefined")return;
+    const vis=()=>{if(document.visibilityState==="visible"&&ref.current)notifSincroniza(ref.current).catch(()=>{});};
+    document.addEventListener("visibilitychange",vis);
+    return()=>document.removeEventListener("visibilitychange",vis);
+  },[]);
+}
+
+// ── Os dois cards do app (só aparecem dentro do app Android) ─────────────────────────────
+function TravaBox(){
+  const[st,setSt]=useState({carregando:true});
+  const[msg,setMsg]=useState(null);
+  useEffect(()=>{travaStatus().then(setSt);},[]);
+  const T=nativoTrava();
+  const liga=v=>{
+    setMsg(null);
+    Promise.resolve().then(()=>T.ligar({ligada:v})).then(s=>setSt(travaLe(s)),e=>setMsg(String((e&&e.message)||e)));
+  };
+  const agora=()=>{setMsg(null);Promise.resolve().then(()=>T.bloquear()).catch(e=>setMsg(String((e&&e.message)||e)));};
+  const B="border border-slate-200 rounded-xl px-3 py-2 text-[12px] font-bold text-slate-600 hover:bg-slate-50 bg-white cursor-pointer";
+  return html`<div className="space-y-2">
+    <p className="text-xs font-bold text-slate-500">🔒 Bloqueio por digital</p>
+    <p className="text-[11px] text-slate-400 leading-relaxed">
+      Ao abrir o app, e ao voltar depois de <b>${TRAVA_MIN} minutos</b> fora, o MoneyTrack pede a
+      digital — ou o PIN, senha ou desenho do celular. Vale só neste aparelho e neste app: o app
+      TESTE e o principal têm cada um a sua escolha.</p>
+    ${st.semApk?html`<p className="text-[11px] text-amber-600 leading-relaxed">${TRAVA_SEM_APK}</p>`
+    :st.carregando?html`<p className="text-[11px] text-slate-400">Conferindo…</p>`
+    :st.erro?html`<p className="text-[11px] text-rose-500">${st.erro}</p>`
+    :html`<${Fragment}>
+      <${Chave} on=${st.ligada&&st.disponivel} rot="Pedir a digital ao abrir o app ?"
+        onChange=${liga}
+        sub=${!st.disponivel?st.motivo:st.ligada?"Ligado.":"Desligado: o app abre direto."}/>
+      ${st.ligada&&st.disponivel?html`<button onClick=${agora} className=${B}>🔒 Bloquear agora (para testar)</button>`:null}
+    <//>`}
+    ${msg?html`<p className="text-[11px] text-rose-500 leading-relaxed">${msg}</p>`:null}
+  </div>`;
+}
+function AvisosBox({state,dispatch}){
+  const cfg=notifCfg(state);
+  const[msg,setMsg]=useState(null);
+  const N=nativoNotif();
+  const set=p=>dispatch({type:"SET_NOTIFCFG",p:p});
+  const prox=useMemo(()=>notifAgenda(state,hoje(),Date.now()),[state]);
+  const testa=()=>{setMsg(null);notifTesta(state).then(()=>setMsg({c:"ok",t:"Aviso de teste enviado: ele chega em 3 segundos."}),e=>setMsg({c:"err",t:String((e&&e.message)||e)}));};
+  const z=hm=>notifHoraTxt(hm);
+  const quando=x=>x.repete?"todo dia às "+z(x.repete):fDiaMes(x.data)+" às "+z(notifHora(cfg.hora,[9,0]));
+  const IN="border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-600 bg-white";
+  return html`<div className="border-t border-slate-100 pt-4 space-y-2">
+    <p className="text-xs font-bold text-slate-500">🔔 Avisos</p>
+    <p className="text-[11px] text-slate-400 leading-relaxed">
+      Notificações do celular montadas a partir do que está lançado, refeitas a cada mudança. Nada
+      roda escondido: o app só agenda.</p>
+    ${!N?html`<p className="text-[11px] text-amber-600 leading-relaxed">${NOTIF_SEM_APK}</p>`:html`<${Fragment}>
+      <${Chave} on=${cfg.todos} rot="Avisos do app ?" onChange=${v=>set({todos:v})}
+        sub=${cfg.todos?"Ligados — escolha abaixo quais.":"Desligados: nenhum aviso é agendado."}/>
+      ${cfg.todos?html`<${Fragment}>
+        ${NOTIF_TIPOS.map(([k,rot,sub])=>html`<${Chave} key=${k} on=${!!cfg[k]} rot=${rot} sub=${sub}
+          onChange=${v=>set({[k]:v})}/>`)}
+        <div className="flex flex-wrap gap-3 items-center text-[11px] text-slate-500">
+          <label>Horário dos avisos <input type="time" value=${z(notifHora(cfg.hora,[9,0]))} className=${IN}
+            onChange=${e=>set({hora:e.target.value})}/></label>
+          <label>Horário do lembrete <input type="time" value=${z(notifHora(cfg.lembHora,[21,0]))} className=${IN}
+            onChange=${e=>set({lembHora:e.target.value})}/></label>
+        </div>
+        <div className="text-[11px] text-slate-500 leading-relaxed">
+          <b>Próximos avisos</b>${prox.length?null:" — nenhum."}
+          ${prox.slice(0,6).map((x,i)=>html`<span key=${i} className="block">${quando(x)} · ${x.titulo}</span>`)}
+          ${prox.length>6?html`<span className="block text-slate-400">… e mais ${prox.length-6}.</span>`:null}
+        </div>
+      <//>`:null}
+      <button onClick=${testa} className="border border-slate-200 rounded-xl px-3 py-2 text-[12px] font-bold text-slate-600 hover:bg-slate-50 bg-white cursor-pointer">🔔 Enviar aviso de teste</button>
+      ${msg?html`<p className=${"text-[11px] leading-relaxed "+(msg.c==="ok"?"text-emerald-600":"text-rose-500")}>${msg.t}</p>`:null}
+    <//>`}
+  </div>`;
 }
 
 // ── Backup — o bloco inteiro, e o DONO da pasta local (v2.7) ─────────────────
@@ -3522,6 +3764,13 @@ function ConfigPage({state,dispatch,anos,irPara}){
 
     ${""}
     ${""}
+    ${ehNativo()?html`<${Secao} titulo=${"No "+nomeAppNativo()} icone="📱" aberto=${!!abertos.app} onToggle=${()=>alterna("app")}
+      nota="Bloqueio por digital · avisos">
+      <div className="space-y-4">
+        <${TravaBox}/>
+        <${AvisosBox} state=${state} dispatch=${dispatch}/>
+      </div>
+    <//>`:null}
     <${Secao} titulo="Backup" icone="💾" aberto=${!!abertos.dados} onToggle=${()=>alterna("dados")}
       nota=${(aConferir.length?"⚠ "+aConferir.length+" lançamento(s) a conferir · ":"")+
         "backup, importar"+(bkpModo(state)==="fixo"?" · arquivo fixo":"")}>
@@ -3628,6 +3877,7 @@ function App(){
 
   useEffect(()=>{if(ano===null)setAno(ANO_VIGENTE);},[ano]);
   useAutoBackupNativo(state,ready);
+  useNotifNativo(state,ready);
 
   if(!ready||ano===null)return html`<div style=${{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#f8fafc"}}>
     <div style=${{textAlign:"center"}}>

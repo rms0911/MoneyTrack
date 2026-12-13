@@ -41,4 +41,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A moldura acompanha a rede e avisa o WebView (navigator.onLine) — RECEITA §2.1. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- RECEITA §2.6: os avisos são agendados como alarme INEXATO (isExactNotification:false). Sem
+         esta linha o plugin pediria "Alarmes e lembretes" numa tela de configuração do Android. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
 </manifest>
