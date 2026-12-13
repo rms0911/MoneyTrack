@@ -1,0 +1,15 @@
+{
+  "name": "moneytrack-nativo",
+  "version": "1.0.0",
+  "description": "Moldura nativa (Capacitor) do MoneyTrack — RECEITA_APPS_MONEYTRACK §2",
+  "scripts": {},
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/cli": "9.2.0",
+    "@capacitor/core": "9.2.0"
+  },
+  "private": true
+}

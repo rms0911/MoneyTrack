@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MoneyTrack</string>
+    <string name="title_activity_main">MoneyTrack</string>
+    <string name="package_name">io.github.rms0911.moneytrack</string>
+    <string name="custom_url_scheme">io.github.rms0911.moneytrack</string>
+</resources>

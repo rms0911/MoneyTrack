@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.rms0911.moneytrack",
+  "appName": "MoneyTrack",
+  "webDir": "www",
+  "server": {
+    "url": "https://rms0911.github.io/MoneyTrack/",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "appendUserAgent": "MoneyTrackApp"
+  },
+  "zoomEnabled": true
+}

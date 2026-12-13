@@ -1,0 +1,73 @@
+# Gera os dois APKs do MoneyTrack (RECEITA_APPS_MONEYTRACK §2) e publica em Releases.
+#   MoneyTrack.apk         → abre https://rms0911.github.io/MoneyTrack/
+#   MoneyTrack-TESTE.apk   → abre https://rms0911.github.io/MoneyTrack/teste/
+# Roda quando muda a moldura nativa (pasta nativo/) ou este arquivo — publicar o index.html
+# NÃO gera APK novo: o app carrega o código do endereço publicado.
+# Sem os dois Secrets (IT_KEYSTORE_B64, IT_KEYSTORE_PASS) o robô só confere que compila.
+# A chave é a MESMA do InvestTrack (REGRAS §10); os Secrets têm de ser colados neste repositório.
+name: apk
+on:
+  push:
+    branches: [main]
+    paths: ['nativo/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TEM_CHAVE: ${{ secrets.IT_KEYSTORE_B64 != '' && secrets.IT_KEYSTORE_PASS != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Dependências e sincronia do Capacitor
+        working-directory: nativo
+        run: |
+          npm ci
+          npx cap sync android
+      - name: Endereço do app TESTE
+        working-directory: nativo
+        run: |
+          mkdir -p android/app/src/piloto/assets
+          jq '.server.url = "https://rms0911.github.io/MoneyTrack/teste/" | .appName = "MoneyTrack TESTE"' \
+            android/app/src/main/assets/capacitor.config.json > android/app/src/piloto/assets/capacitor.config.json
+          cat android/app/src/piloto/assets/capacitor.config.json
+      - name: Chave de assinatura
+        if: env.TEM_CHAVE == 'true'
+        run: |
+          echo "${{ secrets.IT_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/investtrack.jks"
+          echo "IT_KEYSTORE=$RUNNER_TEMP/investtrack.jks" >> "$GITHUB_ENV"
+          echo "IT_KEYSTORE_PASS=${{ secrets.IT_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
+      - name: Compilar os dois APKs
+        working-directory: nativo/android
+        run: |
+          VER="$(cat ../VERSAO).${{ github.run_number }}"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PitVersionCode=${{ github.run_number }} -PitVersionName="$VER"
+          find app/build/outputs/apk -name "*.apk" -print
+      - name: Publicar em Releases
+        if: env.TEM_CHAVE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p saida
+          cp nativo/android/app/build/outputs/apk/principal/release/app-principal-release.apk saida/MoneyTrack.apk
+          cp nativo/android/app/build/outputs/apk/piloto/release/app-piloto-release.apk saida/MoneyTrack-TESTE.apk
+          gh release create "android-${{ github.run_number }}" saida/MoneyTrack.apk saida/MoneyTrack-TESTE.apk \
+            --title "MoneyTrack Android $VER" --latest \
+            --notes "Moldura nativa $VER (commit ${GITHUB_SHA::7}). Baixe o APK no celular e instale por cima do anterior — os dados ficam."
+      - name: Aviso — sem chave, nada é publicado
+        if: env.TEM_CHAVE != 'true'
+        run: echo "::warning::Os Secrets IT_KEYSTORE_B64 e IT_KEYSTORE_PASS ainda não existem. O robô só conferiu que compila; nenhum APK foi publicado."

@@ -359,7 +359,7 @@ tr:hover>.mt-dt{background:#fafcff}
 const {useState,useEffect,useMemo,useReducer,useRef,Fragment}=React;
 const html=htm.bind(React.createElement);
 
-const APP_VER="v2.18";
+const APP_VER="v2.19";
 const APP_BUILD=()=>"2026-12-12";
 function gavetaSufDe(p){return String(p||"").indexOf("/teste/")>=0?"_teste":"";}
 const GAVETA_SUF=(()=>{try{return gavetaSufDe(location.pathname);}catch(e){return "";}})();
@@ -487,7 +487,25 @@ const bkpModo=st=>(((st||{}).bkpCfg||{}).modo==="fixo"?"fixo":"novo");
 // ── A pasta da nuvem ─────────────────────────────────────────────────────────
 const NUVEM_DB="mt_nuvem"+GAVETA_SUF, NUVEM_ST="h", NUVEM_K="pasta", LOCAL_K="pastaLocal";
 const NUVEM_ID="mtbackup", LOCAL_ID="mtlocal";
-const nuvemTemAPI=()=>typeof window!=="undefined"&&!!window.showDirectoryPicker;
+// ── O app Android (v2.19, RECEITA_APPS §2.2) ───────────────────────────────────────────
+const nativoPasta=()=>{
+  try{const c=typeof window!=="undefined"&&window.Capacitor;
+    return (c&&c.isNativePlatform&&c.isNativePlatform()&&c.Plugins&&c.Plugins.Pasta)||null;}
+  catch(e){return null;}
+};
+const ehNativo=()=>!!nativoPasta();
+const nativoPlat=()=>{
+  try{const c=typeof window!=="undefined"&&window.Capacitor;
+    return String((c&&c.getPlatform&&c.getPlatform())||"");}catch(e){return "";}
+};
+const ehWindows=()=>ehNativo()&&nativoPlat()==="windows";
+const nomeAppNativo=()=>ehWindows()?"app do Windows":"app Android";
+const nativoH=(chave,nome)=>({__nativo:true,kind:"directory",chave:chave,name:nome||"pasta"});
+const nativoAbort=e=>{
+  if(e&&e.code==="CANCELADO"){const a=new Error("Cancelado.");a.name="AbortError";throw a;}
+  throw e;
+};
+const nuvemTemAPI=()=>typeof window!=="undefined"&&(!!window.showDirectoryPicker||ehNativo());
 const nuvemTemAbrir=()=>typeof window!=="undefined"&&!!window.showOpenFilePicker;
 function nuvemAbre(){
   return new Promise((ok,err)=>{
@@ -506,12 +524,16 @@ function nuvemGuarda(h,k){
   }));
 }
 function nuvemLe(k){
+  const P=nativoPasta();
+  if(P)return P.status({chave:k||NUVEM_K}).then(r=>r&&r.ok?nativoH(k||NUVEM_K,r.nome):null);
   return nuvemAbre().then(d=>new Promise((ok,err)=>{
     const r=d.transaction(NUVEM_ST,"readonly").objectStore(NUVEM_ST).get(k||NUVEM_K);
     r.onsuccess=()=>ok(r.result||null);r.onerror=()=>err(r.error);
   }));
 }
 function nuvemEsquece(k){
+  const P=nativoPasta();
+  if(P)return P.esquecer({chave:k||NUVEM_K}).then(()=>true);
   return nuvemAbre().then(d=>new Promise((ok,err)=>{
     const t=d.transaction(NUVEM_ST,"readwrite");
     t.objectStore(NUVEM_ST).delete(k||NUVEM_K);
@@ -519,6 +541,8 @@ function nuvemEsquece(k){
   }));
 }
 function nuvemEscolhe(k,id){
+  const P=nativoPasta();
+  if(P)return P.escolher({chave:k||NUVEM_K}).then(r=>nativoH(k||NUVEM_K,r&&r.nome),nativoAbort);
   return window.showDirectoryPicker({mode:"readwrite",id:id})
     .then(h=>nuvemGuarda(h,k).then(()=>h));
 }
@@ -529,6 +553,7 @@ function nuvemFala(e){
   if(n==="NotFoundError")        return "A pasta não foi encontrada — pode ter sido renomeada ou removida. Escolha a pasta de novo.";
   if(n==="SecurityError")        return "O navegador bloqueou o acesso à pasta a partir deste endereço.";
   if(n==="NoModificationAllowedError") return "A pasta está aberta por outro programa. Feche e tente de novo.";
+  if(e&&typeof e.code==="string"&&/^[A-Z_]+$/.test(e.code))return m;
   return n?(n+": "+m):m;
 }
 
@@ -538,6 +563,7 @@ const LIMITE_MS=30000;
 function nuvemGravaEm(dir,nome,texto,passo,pre){
   pre=pre||"";
   const p=passo||((r,f)=>Promise.resolve().then(f));
+  if(dir&&dir.__nativo)return nuvemGravaNativo(dir,nome,texto,p,pre);
   let arq=null;
   return p(pre+"conferindo a permissão",
       ()=>dir.queryPermission?dir.queryPermission({mode:"readwrite"}):"granted")
@@ -2632,6 +2658,93 @@ const Chave=({on,onChange,rot,sub})=>html`<button type="button" role="switch" ar
   </span>
 <//>`;
 
+// ── O que o app Android grava sozinho (v2.19, RECEITA_APPS §2.2–§2.3) ───────────────────
+const ARQ_K="arquivos";
+function nuvemGravaNativo(dir,nome,texto,p,pre){
+  const P=nativoPasta();
+  if(!P)return Promise.reject(new Error("A pasta é do "+nomeAppNativo()+"; aqui ela não está disponível."));
+  return p(pre+"gravando no "+nomeAppNativo(),()=>P.gravar({chave:dir.chave,nome:nome,texto:texto}))
+    .then(r=>(r&&r.lastModified)||null);
+}
+function nativoSalvaArquivo(nome,dados){
+  const P=nativoPasta();
+  if(!P)return Promise.reject(new Error("Disponível só nos apps (Android e Windows)."));
+  return P.status({chave:ARQ_K})
+    .then(s=>s&&s.ok?s:P.escolher({chave:ARQ_K}).catch(nativoAbort))
+    .then(s=>P.gravar({chave:ARQ_K,nome:nome,...dados}).then(r=>({...r,pasta:(r&&r.pasta)||(s&&s.nome)||"pasta"})));
+}
+const AUTO_MANTER=3;
+const AUTO_LS="mt_autobkp"+GAVETA_SUF;
+const bkpAuto=st=>(((st||{}).bkpCfg||{}).auto!==false);
+function hashTexto(s){
+  let h=2166136261;
+  for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}
+  return (h>>>0).toString(16)+":"+s.length;
+}
+function autoLe(){try{return JSON.parse(localStorage.getItem(AUTO_LS)||"null")||{};}catch(e){return {};}}
+function autoGuarda(o){try{localStorage.setItem(AUTO_LS,JSON.stringify(o));}catch(e){}}
+let autoEmCurso=null, autoPendente=null;
+function autoBackupNativo(st,forcar){
+  const P=nativoPasta();
+  if(!P)return Promise.resolve({pulou:"web"});
+  if(!bkpAuto(st)&&!forcar)return Promise.resolve({pulou:"desligado"});
+  if(!((st||{}).lanc||[]).length)return Promise.resolve({pulou:"vazio"});
+  if(autoEmCurso){autoPendente=st;return autoEmCurso;}
+  const{_migradoDe,...limpo}=st;
+  const h=hashTexto(JSON.stringify(limpo)), ant=autoLe();
+  if(!forcar&&ant.ok&&ant.h===h)return Promise.resolve({pulou:"igual"});
+  const texto=backupTexto(limpo), cfg=(st&&st.bkpCfg)||{}, data=hoje();
+  autoEmCurso=Promise.all([P.status({chave:NUVEM_K}),P.status({chave:LOCAL_K})])
+    .then(([nv,lc])=>{
+      const alvos=[];
+      if(nv&&nv.ok)alvos.push({chave:NUVEM_K,pasta:nv.nome});
+      if(lc&&lc.ok&&(cfg.tbLocal||!(nv&&nv.ok)))alvos.push({chave:LOCAL_K,pasta:lc.nome});
+      if(!alvos.length){
+        const o={...ant,ok:false,em:Date.now(),res:[],
+          erro:"Nenhuma pasta escolhida — escolha a pasta do Google Drive (ou a local) neste card."};
+        autoGuarda(o);return o;
+      }
+      return alvos.reduce((pr,a)=>pr.then(res=>
+          P.gravarAuto({chave:a.chave,prefixo:BKP_PREFIXO,data:data,texto:texto,manter:AUTO_MANTER})
+            .then(r=>res.concat([{pasta:a.pasta,ok:true,nome:r&&r.nome,apagados:(r&&r.apagados)||[]}]),
+                  e=>res.concat([{pasta:a.pasta,ok:false,erro:nuvemFala(e)}]))),
+        Promise.resolve([]))
+        .then(res=>{
+          const ok=res.every(x=>x.ok);
+          const o={h:ok?h:(ant.h||""),ok:ok,em:Date.now(),res:res};
+          autoGuarda(o);return o;
+        });
+    })
+    .catch(e=>{const o={...ant,ok:false,em:Date.now(),res:[],erro:nuvemFala(e)};autoGuarda(o);return o;})
+    .then(o=>{
+      autoEmCurso=null;
+      const pend=autoPendente;autoPendente=null;
+      return pend?autoBackupNativo(pend).then(()=>o):o;
+    });
+  return autoEmCurso;
+}
+function useAutoBackupNativo(state,ready){
+  const ref=useRef(state);
+  ref.current=ready?state:null;
+  useEffect(()=>{
+    const P=nativoPasta();
+    if(!P||typeof document==="undefined")return;
+    const dispara=()=>{
+      const st=ref.current;
+      const pr=st?autoBackupNativo(st).catch(()=>null):Promise.resolve(null);
+      try{window.__mtAutoPromessa=pr;}catch(e){}
+    };
+    const vis=()=>{if(document.visibilityState==="hidden")dispara();};
+    document.addEventListener("visibilitychange",vis);
+    let hl=null;
+    try{hl=P.addListener("pausa",dispara);}catch(e){}
+    return()=>{
+      document.removeEventListener("visibilitychange",vis);
+      try{Promise.resolve(hl).then(x=>x&&x.remove&&x.remove());}catch(e){}
+    };
+  },[]);
+}
+
 // ── Backup — o bloco inteiro, e o DONO da pasta local (v2.7) ─────────────────
 function BackupBox({state,dispatch}){
   const temPasta=nuvemTemAPI(), temAbrir=nuvemTemAbrir();
@@ -2667,6 +2780,13 @@ function BackupBox({state,dispatch}){
   const exporta=()=>{
     if(ocupado)return;
     const nome=backupNome(modo), texto=backupTexto(state);
+    if(!locH&&ehNativo()){
+      const r=criaRelogio(setOcupado,setEtapa,setMsg);
+      r.passo("gravando",()=>nativoSalvaArquivo(nome,{texto:texto}))
+        .then(x=>{if(r.fim())setMsg({c:"ok",t:"Exportado "+nome+" em "+((x&&x.pasta)||"pasta")+"."+sufixoData(x&&x.lastModified)});})
+        .catch(e=>{if(r.fim()){if(e&&e.name==="AbortError"){setMsg(null);return;}setMsg({c:"err",t:nuvemFala(e)});}});
+      return;
+    }
     if(!locH){
       const blob=new Blob([texto],{type:"application/json"});
       const url=URL.createObjectURL(blob);
@@ -2767,6 +2887,46 @@ function BackupBox({state,dispatch}){
     ${msg?html`<p className=${"text-[11px] leading-relaxed "+(msg.c==="ok"?"text-emerald-600":"text-rose-500")}>
       ${msg.t}</p>`:null}
     <${NuvemBox} state=${state} dispatch=${dispatch} locH=${locH} locNome=${locNome} modo=${modo}/>
+    ${ehNativo()?html`<${AutoBackupBox} state=${state} dispatch=${dispatch}/>`:null}
+  </div>`;
+}
+
+function AutoBackupBox({state,dispatch}){
+  const on=bkpAuto(state);
+  const[ult,setUlt]=useState(()=>autoLe());
+  const[ocupado,setOcupado]=useState(false);
+  const agora=()=>{
+    if(ocupado)return;
+    setOcupado(true);
+    autoBackupNativo(state,true).then(o=>{setOcupado(false);setUlt(o&&o.pulou?autoLe():o);},
+      ()=>{setOcupado(false);setUlt(autoLe());});
+  };
+  const z=n=>String(n).padStart(2,"0");
+  const quando=ts=>{const d=new Date(ts);return z(d.getDate())+"/"+z(d.getMonth()+1)+" "+z(d.getHours())+":"+z(d.getMinutes());};
+  const res=(ult&&ult.res)||[];
+  const B="flex-1 min-w-0 border border-slate-200 rounded-xl px-2 py-2.5 text-xs font-semibold leading-tight text-center bg-white text-slate-600 hover:bg-slate-50 cursor-pointer";
+  return html`<div className="border-t border-slate-100 pt-4 space-y-2">
+    <p className="text-xs font-bold text-slate-500">🔄 Backup automático ao sair</p>
+    <p className="text-[11px] text-slate-400 leading-relaxed">
+      Só no <b>${nomeAppNativo()}</b>. Ao sair do app, os dados são gravados sozinhos como
+      <b> ${BKP_PREFIXO}_auto_AAAA-MM-DD.json</b> na pasta do Google Drive escolhida acima (e na
+      pasta local, se a cópia local estiver ligada ou se só ela estiver escolhida). Um arquivo por
+      dia, e ficam os <b>${AUTO_MANTER} mais recentes</b>: os automáticos mais antigos são
+      apagados sozinhos — e só eles. O backup de <b>nome fixo</b> e os backups com data e hora
+      nunca são tocados. Só grava se algo mudou, e nunca com o app vazio.</p>
+    <${Chave} on=${on} rot="Backup automático ao sair ?"
+      onChange=${v=>dispatch({type:"SET_BKPCFG",p:{auto:v}})}
+      sub=${on?"Ligado.":"Desligado. Nada é gravado ao sair; os botões acima continuam funcionando."}/>
+    <div className="flex gap-2 items-stretch">
+      <button onClick=${agora} disabled=${ocupado} className=${B}>
+        🔄 ${ocupado?"Gravando…":"Fazer o automático agora"}</button>
+    </div>
+    ${ult&&ult.em?html`<p className=${"text-[11px] leading-relaxed "+(ult.ok?"text-emerald-600":"text-rose-500")}>
+      Último: ${quando(ult.em)} · ${ult.ok?"gravado":"FALHOU"}${ult.erro?" — "+ult.erro:""}
+      ${res.map(x=>html`<span key=${x.pasta} className="block">${x.ok?"✓ "+x.nome+" em "+x.pasta+
+        (x.apagados&&x.apagados.length?" · apagados: "+x.apagados.join(", "):"")
+        :"✕ "+x.pasta+": "+x.erro}</span>`)}</p>`
+      :html`<p className="text-[11px] text-slate-400">Ainda não houve backup automático neste aparelho.</p>`}
   </div>`;
 }
 
@@ -2863,7 +3023,9 @@ function NuvemBox({state,dispatch,locH,locNome,modo}){
                histórico de versões do arquivo, mas voltar a uma delas é pela tela do Drive,
                não por aqui.<//>`
             :html`<${Fragment}>Cada backup é um arquivo novo: <b>nada é apagado</b>.<//>`}
-          Na primeira vez de cada sessão o navegador pede para confirmar a gravação.
+          ${ehNativo()
+            ?html`<${Fragment}>No app a permissão da pasta fica guardada de vez: não há confirmação a cada sessão.<//>`
+            :html`<${Fragment}>Na primeira vez de cada sessão o navegador pede para confirmar a gravação.<//>`}
           Para <b>restaurar</b>, o botão de importar abre o mesmo seletor — e aceita arquivo de
           qualquer pasta, não só da escolhida.</p>
         <div className="flex items-center gap-2 text-xs">
@@ -3465,6 +3627,7 @@ function App(){
   };
 
   useEffect(()=>{if(ano===null)setAno(ANO_VIGENTE);},[ano]);
+  useAutoBackupNativo(state,ready);
 
   if(!ready||ano===null)return html`<div style=${{display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#f8fafc"}}>
     <div style=${{textAlign:"center"}}>
