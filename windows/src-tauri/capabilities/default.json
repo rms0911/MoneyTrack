@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "A página publicada do MoneyTrack (e só ela) fala com a moldura.",
+  "windows": ["main"],
+  "remote": { "urls": ["https://rms0911.github.io/MoneyTrack/*"] },
+  "permissions": ["core:default", "dialog:default"]
+}

@@ -1,0 +1,51 @@
+# Gera o instalador do MoneyTrack para Windows (RECEITA_APPS_MONEYTRACK §3) e publica em Releases.
+#   MoneyTrack-Windows.exe → instala o app que abre https://rms0911.github.io/MoneyTrack/
+# Roda quando muda a moldura do Windows (pasta windows/) ou este arquivo — publicar o
+# index.html NÃO gera instalador novo: o app carrega o código do endereço publicado.
+# Sem certificado (decisão do Rodrigo, REGRAS §10.8): o Windows mostra "O Windows protegeu o computador" na
+# primeira instalação → "Mais informações › Executar assim mesmo".
+# 🔴 --latest=false: o "latest" da página de Releases continua sendo o do Android.
+name: windows
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+      - name: Compilar o instalador
+        working-directory: windows
+        shell: bash
+        run: |
+          VER="$(cat VERSAO | tr -d '\r\n')"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          tauri build --config "{\"version\":\"$VER\"}"
+          find src-tauri/target/release/bundle -name "*.exe" -print
+      - name: Publicar em Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p saida
+          cp windows/src-tauri/target/release/bundle/nsis/*-setup.exe saida/MoneyTrack-Windows.exe
+          gh release create "windows-${{ github.run_number }}" saida/MoneyTrack-Windows.exe \
+            --title "MoneyTrack Windows $VER" --latest=false \
+            --notes "Moldura do Windows $VER (commit ${GITHUB_SHA::7}). Baixe e execute; na primeira vez o Windows avisa que o app não é reconhecido: Mais informações › Executar assim mesmo."
