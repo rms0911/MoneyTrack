@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.util.Base64;
@@ -74,6 +75,20 @@ public class PastaPlugin extends Plugin {
     protected void handleOnPause() {
         super.handleOnPause();
         notifyListeners("pausa", new JSObject());
+    }
+
+    // v2.23 — a versão desta moldura, para a página mostrar "App Android x.y.z" ao lado da
+    // versão da página. O versionName do robô é "<VERSAO>.<execução>"; a página corta a execução.
+    @PluginMethod
+    public void versao(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            PackageInfo p = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            r.put("versao", p.versionName == null ? "" : p.versionName);
+        } catch (Exception e) {
+            r.put("versao", "");
+        }
+        call.resolve(r);
     }
 
     @PluginMethod

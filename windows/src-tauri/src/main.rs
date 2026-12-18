@@ -442,6 +442,13 @@ fn avisos_atrasados(app: AppHandle) -> R {
     Ok(json!({ "atrasados": atrasados, "futuros": futuros }))
 }
 
+// v2.23 — a versão desta moldura (a do instalador, vinda de windows/VERSAO), para a página
+// mostrar "App Windows x.y.z" ao lado da versão da página.
+#[tauri::command]
+fn app_versao(app: AppHandle) -> R {
+    Ok(json!({ "versao": app.package_info().version.to_string() }))
+}
+
 #[tauri::command]
 fn fechar_ok(app: AppHandle) {
     FECHANDO.store(true, Ordering::SeqCst);
@@ -467,6 +474,7 @@ fn main() {
             aviso_permissao,
             avisos_guardar,
             avisos_atrasados,
+            app_versao,
             fechar_ok
         ])
         .setup(|app| {

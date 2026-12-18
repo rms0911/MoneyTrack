@@ -172,6 +172,8 @@
     gravar:function(o){o=o||{};return chama("pasta_gravar",{chave:o.chave,nome:o.nome,texto:o.texto==null?null:o.texto,base64:o.base64==null?null:o.base64});},
     gravarAuto:function(o){o=o||{};return chama("pasta_gravar_auto",{chave:o.chave,prefixo:o.prefixo,data:o.data,texto:o.texto,manter:o.manter});},
     ler:function(o){o=o||{};return chama("pasta_ler",{chave:o.chave,nome:o.nome});},
+    // v2.23 — a versão da moldura (não segura o fechar: livre, não chama).
+    versao:function(){return livre("app_versao");},
     addListener:ouve
   };
   window.Capacitor={
