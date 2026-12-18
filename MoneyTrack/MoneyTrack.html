@@ -359,8 +359,8 @@ tr:hover>.mt-dt{background:#fafcff}
 const {useState,useEffect,useMemo,useReducer,useRef,Fragment}=React;
 const html=htm.bind(React.createElement);
 
-const APP_VER="v2.22.1";
-const APP_BUILD=()=>"2026-12-13";
+const APP_VER="v2.23";
+const APP_BUILD=()=>"2026-12-18";
 function gavetaSufDe(p){return String(p||"").indexOf("/teste/")>=0?"_teste":"";}
 const GAVETA_SUF=(()=>{try{return gavetaSufDe(location.pathname);}catch(e){return "";}})();
 const LS_KEY="casa_v2_vazio"+GAVETA_SUF;
@@ -500,6 +500,25 @@ const nativoPlat=()=>{
 };
 const ehWindows=()=>ehNativo()&&nativoPlat()==="windows";
 const nomeAppNativo=()=>ehWindows()?"app do Windows":"app Android";
+// ── v2.23 — as duas versões (pedido do Rodrigo, 18/12/2026) ─────────────────────────────
+const MOLDURA_MIN={android:"1.3.0",windows:"1.1.0"};
+const molduraCorta=v=>{const m=/^(\d+)\.(\d+)\.(\d+)/.exec(String(v||""));return m?m[1]+"."+m[2]+"."+m[3]:"";};
+const versoesDe=(plat,molVer)=>{
+  if(plat!=="android"&&plat!=="windows")return {versao:APP_VER,appRot:"App Navegador",appVer:APP_VER};
+  const appRot=plat==="windows"?"App Windows":"App Android";
+  if(molVer===null||molVer===undefined)return {versao:APP_VER,appRot,appVer:"…"};
+  return {versao:APP_VER,appRot,appVer:molduraCorta(molVer)||("anterior à "+MOLDURA_MIN[plat])};
+};
+let molduraVerCache=null;
+const molduraVersao=()=>{
+  const P=nativoPasta();
+  if(!P)return Promise.resolve("");
+  if(molduraVerCache!==null)return Promise.resolve(molduraVerCache);
+  const fim=v=>{molduraVerCache=String(v||"");return molduraVerCache;};
+  if(typeof P.versao!=="function")return Promise.resolve(fim(""));
+  try{return Promise.resolve(P.versao()).then(r=>fim(r&&r.versao),()=>fim(""));}
+  catch(e){return Promise.resolve(fim(""));}
+};
 const nativoH=(chave,nome)=>({__nativo:true,kind:"directory",chave:chave,name:nome||"pasta"});
 const nativoAbort=e=>{
   if(e&&e.code==="CANCELADO"){const a=new Error("Cancelado.");a.name="AbortError";throw a;}
@@ -1285,6 +1304,26 @@ function BarrasGrupo({dados,total,onClique}){
 }
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
+function Versoes({modo}){
+  const plat=ehNativo()?nativoPlat():"";
+  const [mv,setMv]=useState(molduraVerCache);
+  useEffect(()=>{let vivo=true;molduraVersao().then(v=>{if(vivo)setMv(v);});return()=>{vivo=false;};},[]);
+  const x=versoesDe(plat,plat?mv:"");
+  if(modo==="barra")return html`<div data-versoes="barra" style=${{color:"#334155",fontSize:10,marginTop:"2px",lineHeight:1.5}}>
+    <div>${"Versão "+x.versao+" · "+APP_BUILD()}</div>
+    <div>${x.appRot+" "+x.appVer}</div>
+  </div>`;
+  return html`<div data-versoes="sobre" className="space-y-3 text-[13px] text-slate-600">
+    <div className="flex justify-between gap-3"><b>Versão</b><span>${x.versao+" · "+APP_BUILD()}</span></div>
+    <div className="flex justify-between gap-3"><b>${x.appRot}</b><span>${x.appVer}</span></div>
+    <p className="text-[11px] text-slate-400 leading-relaxed">
+      ${plat
+        ?"A versão é a do MoneyTrack, a mesma em todas as plataformas. O número do "+x.appRot+" é o do aplicativo instalado neste aparelho e só muda quando sai um instalador novo."
+        :"A versão é a do MoneyTrack, a mesma em todas as plataformas. No navegador não há aplicativo instalado por fora da página, por isso os dois números são iguais."}
+    </p>
+  </div>`;
+}
+
 function Sidebar({page,setPage,ano,nLanc}){
   const[open,setOpen]=useState({analise:true});
   const[recolhido,setRecolhido]=useState(()=>typeof window!=="undefined"&&window.innerWidth<900);
@@ -1349,7 +1388,7 @@ function Sidebar({page,setPage,ano,nLanc}){
         <div style=${{color:"#475569",fontSize:11,fontWeight:700}}>
           ${new Date().toLocaleDateString("pt-BR",{day:"2-digit",month:"short",year:"numeric"})}
         </div>
-        <div style=${{color:"#334155",fontSize:10,marginTop:"2px"}}>${"MoneyTrack · "+APP_VER+" · "+APP_BUILD()}</div>
+        <${Versoes} modo="barra"/>
       </div>`}
     </div>
   </aside>`;
@@ -3984,7 +4023,11 @@ function ConfigPage({state,dispatch,anos,irPara}){
       </div>
     <//>
 
-    <p className="text-[11px] text-slate-300 text-center">${"MoneyTrack "+APP_VER+" · "+APP_BUILD()}</p>
+    ${""}
+    <${Secao} titulo="Sobre" icone="ℹ" aberto=${!!abertos.sobre} onToggle=${()=>alterna("sobre")}
+      nota=${"Versão "+APP_VER}>
+      <${Versoes} modo="sobre"/>
+    <//>
   </div>`;
 }
 
