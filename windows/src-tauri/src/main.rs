@@ -455,28 +455,45 @@ fn fechar_ok(app: AppHandle) {
     app.exit(0);
 }
 
+// 🔴 Só a página do MoneyTrack usa os comandos (REGRAS §10). A capability não consegue dizer isso: o
+// Tauri compara o endereço pelo cabeçalho Origin, que vem SEM o caminho, e "/MoneyTrack/*" ali recusa
+// tudo ("Command … not allowed by ACL"). O InvestTrack mora no mesmo site: o caminho se confere aqui.
+fn endereco_ok(u: &tauri::Url) -> bool {
+    u.scheme() == "https" && u.host_str() == Some("rms0911.github.io") && u.path().starts_with("/MoneyTrack/")
+}
+fn pagina_ok(invoke: &tauri::ipc::Invoke) -> bool {
+    invoke.message.webview_ref().url().map(|u| endereco_ok(&u)).unwrap_or(false)
+}
+
 fn main() {
+    let comandos: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
+        pasta_escolher,
+        pasta_status,
+        pasta_esquecer,
+        pasta_gravar,
+        pasta_ler,
+        pasta_gravar_auto,
+        trava_estado,
+        trava_pedir,
+        trava_status,
+        trava_ligar,
+        trava_bloquear,
+        aviso_mostrar,
+        aviso_permissao,
+        avisos_guardar,
+        avisos_atrasados,
+        app_versao,
+        fechar_ok
+    ]);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![
-            pasta_escolher,
-            pasta_status,
-            pasta_esquecer,
-            pasta_gravar,
-            pasta_ler,
-            pasta_gravar_auto,
-            trava_estado,
-            trava_pedir,
-            trava_status,
-            trava_ligar,
-            trava_bloquear,
-            aviso_mostrar,
-            aviso_permissao,
-            avisos_guardar,
-            avisos_atrasados,
-            app_versao,
-            fechar_ok
-        ])
+        .invoke_handler(move |invoke| {
+            if !pagina_ok(&invoke) {
+                invoke.resolver.reject(erro("PAGINA", "Só a página do MoneyTrack usa a moldura."));
+                return true;
+            }
+            comandos(invoke)
+        })
         .setup(|app| {
             sistema::define_aumid(AUMID);
             // 🔴 Tranca ao ABRIR (processo novo), antes de a página existir. Sem Windows Hello,

@@ -83,6 +83,14 @@ t("🔴 pasta_escolher abre o seletor de pasta do Windows", (jan.stdout || "").t
 r = await pedido; t("pasta_escolher cancelado devolve CANCELADO", r.erro === "CANCELADO", r);
 r = await cmd("pasta_esquecer", { chave: "teste" }); t("pasta_esquecer não apaga arquivo", !!r.ok && fs.readdirSync(pasta).length === 4, r);
 
+// O InvestTrack mora no mesmo site: a página dele, nesta janela, tem de ser recusada pela moldura.
+const vai = async u => { await avalia(`void(location.href=${JSON.stringify(u)})`); for (let i = 0; i < 30; i++) { await dorme(1000); if (await avalia("document.readyState==='complete'?location.href:''") === u) return true; } return false; };
+t("abre a página do InvestTrack na mesma janela", await vai("https://rms0911.github.io/InvestTrack/"));
+r = await cmd("app_versao"); t("🔴 a página do InvestTrack NÃO usa a moldura (app_versao)", r.erro === "PAGINA", r);
+r = await cmd("pasta_status", { chave: "teste" }); t("🔴 … nem as pastas", r.erro === "PAGINA", r);
+t("volta para o MoneyTrack", await vai("https://rms0911.github.io/MoneyTrack/"));
+r = await cmd("app_versao"); t("de volta ao MoneyTrack, a moldura responde", r.ok?.versao === versao, r);
+
 chamados.add("fechar_ok");
 avalia("window.__TAURI_INTERNALS__.invoke('fechar_ok').catch(()=>{})");
 for (let i = 0; i < 10 && !saiu; i++) await dorme(500);
