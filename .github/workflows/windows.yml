@@ -8,13 +8,14 @@
 name: windows
 on:
   push:
-    branches: [main]
+    # teste-windows*: compila e testa, sem publicar instalador.
+    branches: [main, 'teste-windows*']
     paths: ['windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: windows
+  group: windows-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
@@ -39,7 +40,13 @@ jobs:
           echo "VER=$VER" >> "$GITHUB_ENV"
           tauri build --config "{\"version\":\"$VER\"}"
           find src-tauri/target/release/bundle -name "*.exe" -print
+      # Abre o app compilado e chama cada comando de dentro da página. Falhou, não publica.
+      - name: Testar o app aberto
+        working-directory: windows
+        shell: bash
+        run: node teste-moldura.mjs src-tauri/target/release/moneytrack.exe "$VER"
       - name: Publicar em Releases
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 [package]
 name = "moneytrack"
-version = "1.1.0"
+version = "1.1.1"
 description = "MoneyTrack — app do Windows (RECEITA_APPS_MONEYTRACK §3)"
 edition = "2021"
 

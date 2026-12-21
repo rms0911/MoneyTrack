@@ -4,5 +4,25 @@
   "description": "A página publicada do MoneyTrack (e só ela) fala com a moldura.",
   "windows": ["main"],
   "remote": { "urls": ["https://rms0911.github.io/MoneyTrack/*"] },
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "allow-pasta-escolher",
+    "allow-pasta-status",
+    "allow-pasta-esquecer",
+    "allow-pasta-gravar",
+    "allow-pasta-ler",
+    "allow-pasta-gravar-auto",
+    "allow-trava-estado",
+    "allow-trava-pedir",
+    "allow-trava-status",
+    "allow-trava-ligar",
+    "allow-trava-bloquear",
+    "allow-aviso-mostrar",
+    "allow-aviso-permissao",
+    "allow-avisos-guardar",
+    "allow-avisos-atrasados",
+    "allow-app-versao",
+    "allow-fechar-ok"
+  ]
 }
