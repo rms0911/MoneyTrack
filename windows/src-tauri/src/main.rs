@@ -446,7 +446,8 @@ fn avisos_atrasados(app: AppHandle) -> R {
 // mostrar "App Windows x.y.z" ao lado da versão da página.
 #[tauri::command]
 fn app_versao(app: AppHandle) -> R {
-    Ok(json!({ "versao": app.package_info().version.to_string() }))
+    // "loja": rodando do pacote da Microsoft Store (o robô confere que o pacote é o que ele testa).
+    Ok(json!({ "versao": app.package_info().version.to_string(), "loja": sistema::empacotado() }))
 }
 
 #[tauri::command]

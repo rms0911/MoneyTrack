@@ -33,7 +33,26 @@ mod win {
     // O Windows só chama o "Activated" de um aviso enquanto o objeto existe: os últimos ficam aqui.
     static VIVOS: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
 
+    // 🔴 Pacote da Microsoft Store (MSIX): o Windows já dá ao app a identidade do pacote. Trocar o
+    // AppUserModelID ou pedir os avisos por outro nome ali faz o aviso sumir em silêncio.
+    pub fn empacotado() -> bool {
+        let mut n = 0u32;
+        // Sem pacote, o Windows responde APPMODEL_ERROR_NO_PACKAGE (15700); com pacote, pede espaço (122).
+        unsafe { windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName(&mut n, None).0 == 122 }
+    }
+
+    fn notificador(aumid: &str) -> windows::core::Result<windows::UI::Notifications::ToastNotifier> {
+        if empacotado() {
+            ToastNotificationManager::CreateToastNotifier()
+        } else {
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(aumid))
+        }
+    }
+
     pub fn define_aumid(aumid: &str) {
+        if empacotado() {
+            return;
+        }
         unsafe {
             let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(aumid));
         }
@@ -75,7 +94,7 @@ mod win {
     }
 
     pub fn toast_ligado(aumid: &str) -> bool {
-        match ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(aumid)).and_then(|n| n.Setting()) {
+        match notificador(aumid).and_then(|n| n.Setting()) {
             Ok(s) => s == NotificationSetting::Enabled,
             Err(_) => true, // sem resposta do Windows não é "bloqueado": tenta mostrar
         }
@@ -96,7 +115,7 @@ mod win {
             Ok(())
         }))
         .map_err(|e| e.to_string())?;
-        let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(aumid)).map_err(|e| e.to_string())?;
+        let n = notificador(aumid).map_err(|e| e.to_string())?;
         n.Show(&t).map_err(|e| e.to_string())?;
         if let Ok(mut v) = VIVOS.lock() {
             v.push(t);
@@ -110,6 +129,9 @@ mod win {
 #[cfg(not(windows))]
 mod win {
     use super::{Pedido, SEM_HELLO};
+    pub fn empacotado() -> bool {
+        false
+    }
     pub fn define_aumid(_: &str) {}
     pub fn hello_disponivel() -> (bool, String) {
         (false, SEM_HELLO.into())

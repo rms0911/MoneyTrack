@@ -166,6 +166,15 @@ def gera(raiz):
          png(svg_peq(AZUL), 32), png(svg_peq(AZUL), 24), png(svg_peq(AZUL), 16)], f"{win}/icon.ico")
     ico([png(svg(AZUL), 256), png(svg(AZUL), 48), png(svg_peq(AZUL), 32), png(svg_peq(AZUL), 16)],
         f"{raiz}/icone/MoneyTrack.ico")
+    # ── Microsoft Store (pacote MSIX, windows/store/Assets): os nomes são os do AppxManifest.xml.
+    loja = f"{raiz}/windows/store/Assets"
+    os.makedirs(loja, exist_ok=True)
+    grava(png(svg(AZUL), 50), f"{loja}/StoreLogo.png")
+    grava(png(svg(AZUL), 44), f"{loja}/Square44x44Logo.png")
+    grava(png(svg(AZUL), 150), f"{loja}/Square150x150Logo.png")
+    larga = Image.new("RGBA", (310, 150), AZUL["fundo"])
+    larga.paste(png(svg(AZUL, fundo="nenhum"), 150), (80, 0), png(svg(AZUL, fundo="nenhum"), 150))
+    grava(larga, f"{loja}/Wide310x150Logo.png")
     # mestre em SVG, para referência
     with open(f"{raiz}/icone/MoneyTrack.svg", "w") as fh:
         fh.write(svg(AZUL))

@@ -3,6 +3,7 @@
 // dentro dela, como a ponte faz. Existe porque até a 1.1.0 o Tauri recusava TODOS os comandos
 // ("Command … not allowed by ACL") e nenhuma conferência de texto do código mostrava isso.
 // Uso: node teste-moldura.mjs <moneytrack.exe> <versão esperada>
+//      node teste-moldura.mjs loja:<PFN>!App <versão esperada>   (pacote da Microsoft Store já instalado)
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +13,9 @@ import path from "node:path";
 if (!process.env.CI) { console.log("Só roda no robô do GitHub (CI)."); process.exit(1); }
 
 const [exe, versao] = process.argv.slice(2);
+// Pacote da Store: abre pelo menu Iniciar (shell:AppsFolder), como o usuário abre.
+const LOJA = exe.startsWith("loja:") ? exe.slice(5) : "";
+const EXE_NOME = LOJA ? "moneytrack.exe" : path.basename(exe);
 const PORTA = 9333, dorme = ms => new Promise(r => setTimeout(r, ms));
 let falhas = 0;
 const t = (nome, ok, det) => { if (!ok) falhas++; console.log((ok ? "✓ " : "✗ ") + nome + (ok || det === undefined ? "" : " → " + JSON.stringify(det))); };
@@ -22,17 +26,31 @@ const registrados = rs.match(/generate_handler!\[([^\]]+)\]/)[1].split(",").map(
 const chamados = new Set();
 
 // Uma pasta já "escolhida", para gravar e ler de verdade.
-const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "mt-"));
+// Fora do AppData: no pacote da Store o Windows desvia o AppData para dentro do pacote.
+const pasta = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "mt-"));
 const cfg = path.join(process.env.APPDATA, "io.github.rms0911.moneytrack");
 fs.mkdirSync(cfg, { recursive: true });
 fs.writeFileSync(path.join(cfg, "pastas.json"), JSON.stringify({ teste: pasta }));
+if (LOJA) {  // a cópia que o app do pacote enxerga primeiro
+  const cfgLoja = path.join(process.env.LOCALAPPDATA, "Packages", LOJA.split("!")[0], "LocalCache", "Roaming", "io.github.rms0911.moneytrack");
+  fs.mkdirSync(cfgLoja, { recursive: true });
+  fs.writeFileSync(path.join(cfgLoja, "pastas.json"), JSON.stringify({ teste: pasta }));
+}
 
 // A variável de ambiente nem sempre é aceita pelo WebView2; a política do registro, sim. Só no robô.
 for (const raiz of ["HKLM", "HKCU"])
-  spawnSync("reg", ["add", raiz + "\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", path.basename(exe), "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORTA} --remote-allow-origins=*`, "/f"]);
-const app = spawn(exe, [], { stdio: "inherit", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORTA} --remote-allow-origins=*` } });
-let saiu = false; app.on("exit", () => { saiu = true; });
-const sai = c => { if (!saiu) app.kill(); process.exit(c); };
+  spawnSync("reg", ["add", raiz + "\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", EXE_NOME, "/t", "REG_SZ", "/d", `--remote-debugging-port=${PORTA} --remote-allow-origins=*`, "/f"]);
+let saiu = false, app = null;
+if (LOJA) {
+  spawn("explorer.exe", ["shell:AppsFolder\\" + LOJA], { stdio: "ignore" });
+  const vivo = () => (spawnSync("tasklist", ["/FI", "IMAGENAME eq moneytrack.exe", "/NH"], { encoding: "utf8" }).stdout || "").toLowerCase().includes("moneytrack.exe");
+  let viu = false;
+  setInterval(() => { const v = vivo(); if (v) viu = true; else if (viu) saiu = true; }, 500).unref();
+} else {
+  app = spawn(exe, [], { stdio: "inherit", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORTA} --remote-allow-origins=*` } });
+  app.on("exit", () => { saiu = true; });
+}
+const sai = c => { if (!saiu) { if (app) app.kill(); else spawnSync("taskkill", ["/IM", "moneytrack.exe", "/F"]); } process.exit(c); };
 setTimeout(() => { console.log("✗ o teste passou de 5 minutos"); sai(1); }, 300000).unref();
 
 let alvo;
@@ -56,6 +74,7 @@ await dorme(5000);
 
 let r;
 r = await cmd("app_versao"); t("app_versao = " + versao, r.ok?.versao === versao, r);
+t(LOJA ? "🔴 roda de dentro do pacote da Store" : "roda fora do pacote da Store", r.ok?.loja === !!LOJA, r);
 r = await cmd("trava_estado"); t("trava_estado", typeof r.ok?.travado === "boolean", r);
 r = await cmd("trava_status"); t("trava_status", r.ok?.minutos === 5, r);
 r = await cmd("trava_ligar", { ligada: false }); t("trava_ligar", r.ok?.ligada === false, r);

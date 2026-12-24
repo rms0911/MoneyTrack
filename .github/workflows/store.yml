@@ -1,0 +1,85 @@
+# Pacote do MoneyTrack para a Microsoft Store (MSIX). Sem certificado nosso: a Store assina o pacote
+# depois da certificação, e quem instala pela Store não vê o aviso do SmartScreen nem o bloqueio do
+# Controle Inteligente de Aplicativos (decisão do Rodrigo, 24/12/2026; app com público PRIVADO).
+#   MoneyTrack-Store.msix → enviado pelo Rodrigo no Partner Center (Gerenciar pacotes).
+# Antes de entregar, o robô assina uma CÓPIA com um certificado de teste, instala como a Store instala,
+# abre pelo menu Iniciar e chama os comandos da moldura (teste-moldura.mjs). Falhou, não publica.
+# Ramo teste-store*: monta e testa, sem publicar. main: publica a Release loja-N (nunca o "latest").
+name: store
+on:
+  push:
+    branches: [main, 'teste-store*']
+    paths: ['windows/**', '.github/workflows/store.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: store-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  # Partner Center › Identidade do Produto. O PFN sai do Publisher, igual no certificado de teste.
+  PUBLISHER: CN=F89B4E5E-B068-4CA6-B6DA-AD6320B3AC35
+  AUMID_LOJA: TrackApps.MoneyTrack-GestodeFinanas_j86wgyv5x3sky!App
+jobs:
+  pacote:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+      - name: Compilar o app (sem instalador)
+        working-directory: windows
+        shell: bash
+        run: |
+          VER="$(cat VERSAO | tr -d '\r\n')"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          tauri build --no-bundle --config "{\"version\":\"$VER\"}"
+      - name: Montar o pacote MSIX
+        shell: pwsh
+        run: |
+          $sdk = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
+          "SDK=$sdk" | Out-File -Append $env:GITHUB_ENV
+          New-Item -ItemType Directory pacote | Out-Null
+          Copy-Item windows/src-tauri/target/release/moneytrack.exe pacote/
+          Copy-Item -Recurse windows/store/Assets pacote/Assets
+          (Get-Content -Raw -Encoding utf8 windows/store/AppxManifest.xml).Replace('__VERSAO__', "$env:VER.0") | Set-Content -NoNewline -Encoding utf8NoBOM pacote/AppxManifest.xml
+          & "$sdk\makeappx.exe" pack /d pacote /p MoneyTrack-Store.msix /o
+          if ($LASTEXITCODE) { exit 1 }
+      # Só para o teste: uma cópia assinada com certificado de teste (mesmo nome de editor), instalada
+      # como a Store instala. O pacote entregue continua sem assinatura: quem assina é a Store.
+      - name: Instalar uma cópia de teste
+        shell: pwsh
+        run: |
+          Copy-Item MoneyTrack-Store.msix teste.msix
+          $c = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature -FriendlyName "MoneyTrack teste" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          Export-Certificate -Cert $c -FilePath teste.cer | Out-Null
+          Import-Certificate -FilePath teste.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & "$env:SDK\signtool.exe" sign /fd SHA256 /sha1 $c.Thumbprint teste.msix
+          if ($LASTEXITCODE) { exit 1 }
+          Add-AppxPackage teste.msix
+          Get-AppxPackage TrackApps.MoneyTrack-GestodeFinanas | Format-List Name, Version, PackageFamilyName
+      - name: Testar o app do pacote aberto
+        working-directory: windows
+        shell: bash
+        run: node teste-moldura.mjs "loja:$AUMID_LOJA" "$VER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyTrack-Store
+          path: MoneyTrack-Store.msix
+      - name: Publicar em Releases
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "loja-${{ github.run_number }}" MoneyTrack-Store.msix \
+            --title "MoneyTrack Store $VER" --latest=false \
+            --notes "Pacote da Microsoft Store, moldura $VER (commit ${GITHUB_SHA::7}). NÃO se instala direto: vai para o Partner Center, que assina e distribui."
